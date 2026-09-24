@@ -2513,58 +2513,224 @@ VOICES = {
 }
 
 # 获取默认值
-default_language = "Chinese"
-default_country = "China"
-default_gender = "Female"
-default_category = "News, Novel"
-default_name = "Xiaoxiao-Warm"
-default_code = "zh-CN-XiaoxiaoNeural"
+DEFAULT_LANGUAGE = "Chinese"
+DEFAULT_COUNTRY = "China"
+DEFAULT_GENDER = "Female"
+DEFAULT_CATEGORY = "News, Novel"
+DEFAULT_NAME = "Xiaoxiao-Warm"
 
-# 获取默认 choices
-default_choices_countries = list(VOICES[default_language].keys())
-default_choices_genders = list(VOICES[default_language][default_country].keys())
-default_choices_categories = list(VOICES[default_language][default_country][default_gender].keys())
-default_choices_names = list(VOICES[default_language][default_country][default_gender][default_category].keys())
 
-# 更新函数
-def update_countries(language, current_country):
-    countries = list(VOICES[language].keys())
-    if current_country in countries:
-        country = current_country
-    else:
-        country = countries[0] if countries else None
-    return gr.update(choices=countries, value=country, allow_custom_value=False)
+def first_key(mapping):
+    """返回字典中的第一个键；空字典返回 None。"""
+    return next(iter(mapping), None)
 
-def update_genders(language, country, current_gender):
-    genders = list(VOICES[language][country].keys())
-    # If the current gender is in the list of new gender options, keep it
-    if current_gender in genders:
-        gender = current_gender
-    else:
-        gender = genders[0] if genders else None
-    return gr.update(choices=genders, value=gender, allow_custom_value=False)
 
-def update_categories(language, country, gender, current_category):
-    categories = list(VOICES[language][country][gender].keys())
-    if current_category in categories:
-        category = current_category
-    else:
-        category = categories[0] if categories else None
-    return gr.update(choices=categories, value=category, allow_custom_value=False)
-
-def update_names(language, country, gender, category):
-    names = list(VOICES[language][country][gender][category].keys())
-    name = names[0] if names else None
-    return gr.update(choices=names, value=name, allow_custom_value=False)
-
-def update_code(language, country, gender, category, name):
-    code = VOICES[language][country][gender][category][name][0]
-    return gr.update(value=code)
-
-# **试听路径**
-def changeVoice(language, code):
-    example_file = os.path.join(os.path.dirname(__file__), f"example/{language}/{code}.mp3")
+def get_example_path(language, code):
+    """根据语言和 voice code 返回试听文件路径。"""
+    if not language or not code:
+        return None
+    example_file = os.path.join(
+        os.path.dirname(__file__),
+        "example",
+        language,
+        f"{code}.mp3",
+    )
     return example_file if os.path.exists(example_file) else None
+
+
+def resolve_from_language(language):
+    """语言改变后，从该语言分支向下选择各层第一个合法值。"""
+    countries_map = VOICES.get(language, {})
+    countries = list(countries_map.keys())
+    country = first_key(countries_map)
+
+    genders_map = countries_map.get(country, {}) if country else {}
+    genders = list(genders_map.keys())
+    gender = first_key(genders_map)
+
+    categories_map = genders_map.get(gender, {}) if gender else {}
+    categories = list(categories_map.keys())
+    category = first_key(categories_map)
+
+    names_map = categories_map.get(category, {}) if category else {}
+    names = list(names_map.keys())
+    name = first_key(names_map)
+
+    codes = names_map.get(name, []) if name else []
+    code = codes[0] if codes else None
+
+    return countries, country, genders, gender, categories, category, names, name, code
+
+
+def resolve_from_country(language, country):
+    """国家/地区改变后，只重新计算其下游层级。"""
+    countries_map = VOICES.get(language, {})
+    if country not in countries_map:
+        return [], None, [], None, [], None, None
+
+    genders_map = countries_map[country]
+    genders = list(genders_map.keys())
+    gender = first_key(genders_map)
+
+    categories_map = genders_map.get(gender, {}) if gender else {}
+    categories = list(categories_map.keys())
+    category = first_key(categories_map)
+
+    names_map = categories_map.get(category, {}) if category else {}
+    names = list(names_map.keys())
+    name = first_key(names_map)
+
+    codes = names_map.get(name, []) if name else []
+    code = codes[0] if codes else None
+
+    return genders, gender, categories, category, names, name, code
+
+
+def resolve_from_gender(language, country, gender):
+    """性别改变后，只重新计算其下游层级。"""
+    genders_map = VOICES.get(language, {}).get(country, {})
+    if gender not in genders_map:
+        return [], None, [], None, None
+
+    categories_map = genders_map[gender]
+    categories = list(categories_map.keys())
+    category = first_key(categories_map)
+
+    names_map = categories_map.get(category, {}) if category else {}
+    names = list(names_map.keys())
+    name = first_key(names_map)
+
+    codes = names_map.get(name, []) if name else []
+    code = codes[0] if codes else None
+
+    return categories, category, names, name, code
+
+
+def resolve_from_category(language, country, gender, category):
+    """类别改变后，只重新计算发音人及 voice code。"""
+    categories_map = VOICES.get(language, {}).get(country, {}).get(gender, {})
+    if category not in categories_map:
+        return [], None, None
+
+    names_map = categories_map[category]
+    names = list(names_map.keys())
+    name = first_key(names_map)
+
+    codes = names_map.get(name, []) if name else []
+    code = codes[0] if codes else None
+
+    return names, name, code
+
+
+def resolve_from_name(language, country, gender, category, name):
+    """发音人改变后只更新 voice code。"""
+    names_map = (
+        VOICES.get(language, {})
+        .get(country, {})
+        .get(gender, {})
+        .get(category, {})
+    )
+    codes = names_map.get(name, [])
+    return codes[0] if codes else None
+
+
+# 五个 UI 回调严格按父子层级分开。
+# 每个回调只写自己的下游组件，绝不把触发它的 Dropdown 再作为输出。
+def on_language_input(language):
+    countries, country, genders, gender, categories, category, names, name, code = resolve_from_language(language)
+    return (
+        gr.update(choices=countries, value=country),
+        gr.update(choices=genders, value=gender),
+        gr.update(choices=categories, value=category),
+        gr.update(choices=names, value=name),
+        code,
+        get_example_path(language, code),
+    )
+
+
+def on_country_input(language, country):
+    genders, gender, categories, category, names, name, code = resolve_from_country(language, country)
+    return (
+        gr.update(choices=genders, value=gender),
+        gr.update(choices=categories, value=category),
+        gr.update(choices=names, value=name),
+        code,
+        get_example_path(language, code),
+    )
+
+
+def on_gender_input(language, country, gender):
+    categories, category, names, name, code = resolve_from_gender(language, country, gender)
+    return (
+        gr.update(choices=categories, value=category),
+        gr.update(choices=names, value=name),
+        code,
+        get_example_path(language, code),
+    )
+
+
+def on_category_input(language, country, gender, category):
+    names, name, code = resolve_from_category(language, country, gender, category)
+    return (
+        gr.update(choices=names, value=name),
+        code,
+        get_example_path(language, code),
+    )
+
+
+def on_name_input(language, country, gender, category, name):
+    code = resolve_from_name(language, country, gender, category, name)
+    return code, get_example_path(language, code)
+
+
+# 初始化也使用与运行时相同的层级解析逻辑。
+(
+    default_choices_countries,
+    default_country,
+    default_choices_genders,
+    default_gender,
+    default_choices_categories,
+    default_category,
+    default_choices_names,
+    default_name,
+    default_code,
+) = resolve_from_language(DEFAULT_LANGUAGE)
+
+# 保证仍优先使用原先指定的默认组合。
+if DEFAULT_COUNTRY in VOICES.get(DEFAULT_LANGUAGE, {}):
+    default_country = DEFAULT_COUNTRY
+    (
+        default_choices_genders,
+        default_gender,
+        default_choices_categories,
+        default_category,
+        default_choices_names,
+        default_name,
+        default_code,
+    ) = resolve_from_country(DEFAULT_LANGUAGE, default_country)
+
+if DEFAULT_GENDER in VOICES.get(DEFAULT_LANGUAGE, {}).get(default_country, {}):
+    default_gender = DEFAULT_GENDER
+    (
+        default_choices_categories,
+        default_category,
+        default_choices_names,
+        default_name,
+        default_code,
+    ) = resolve_from_gender(DEFAULT_LANGUAGE, default_country, default_gender)
+
+if DEFAULT_CATEGORY in VOICES.get(DEFAULT_LANGUAGE, {}).get(default_country, {}).get(default_gender, {}):
+    default_category = DEFAULT_CATEGORY
+    default_choices_names, default_name, default_code = resolve_from_category(
+        DEFAULT_LANGUAGE, default_country, default_gender, default_category
+    )
+
+if DEFAULT_NAME in VOICES.get(DEFAULT_LANGUAGE, {}).get(default_country, {}).get(default_gender, {}).get(default_category, {}):
+    default_name = DEFAULT_NAME
+    default_code = resolve_from_name(
+        DEFAULT_LANGUAGE, default_country, default_gender, default_category, default_name
+    )
+
 
 # 文本转语音
 async def textToSpeech(text, code, rate, volume, pitch):
@@ -2573,13 +2739,20 @@ async def textToSpeech(text, code, rate, volume, pitch):
     volumeparam = f"{'+' if volume >= 0 else ''}{volume}%"
     pitchparam = f"{'+' if pitch >= 0 else ''}{pitch}Hz"
 
-    communicate = edge_tts.Communicate(text, code, rate=rateparam, volume=volumeparam, pitch=pitchparam, proxy=None)
+    communicate = edge_tts.Communicate(
+        text,
+        code,
+        rate=rateparam,
+        volume=volumeparam,
+        pitch=pitchparam,
+        proxy=None,
+    )
     await communicate.save(output_file)
 
     if os.path.exists(output_file):
         return output_file
-    else:
-        raise gr.Error("转换失败！(Conversion failed!)")
+    raise gr.Error("转换失败！(Conversion failed!)")
+
 
 # 清除转换结果
 def clearSpeech():
@@ -2587,6 +2760,7 @@ def clearSpeech():
     if os.path.exists(output_file):
         os.remove(output_file)
     return None, None
+
 
 # Gradio 界面
 with gr.Blocks(css="style.css", title="MS Edge TTS", theme=soft_theme) as demo:
@@ -2596,61 +2770,144 @@ with gr.Blocks(css="style.css", title="MS Edge TTS", theme=soft_theme) as demo:
         <p style='font-size: 12px; line-height: 1.4; margin-top: 5px;'>调用edge-tts进行转换 (Call edge-tts for conversion)</p>
     </div>
     """)
-    
+
     with gr.Row():
         with gr.Column():
             with gr.Row():
-                language = gr.Dropdown(label="语言 (Language)", choices=list(VOICES.keys()), value=default_language, interactive=True)
-                country = gr.Dropdown(label="国家/地区 (Country/Region)", choices=default_choices_countries, value=default_country, interactive=True)
-            with gr.Row():
-                gender = gr.Dropdown(label="性别 (Gender)", choices=default_choices_genders, value=default_gender, interactive=True)
-                category = gr.Dropdown(label="类型 (Category)", choices=default_choices_categories, value=default_category, interactive=True)
-                code = gr.Textbox(label="Voice Code", value=default_code, visible=False)
+                language = gr.Dropdown(
+                    label="语言 (Language)",
+                    choices=list(VOICES.keys()),
+                    value=DEFAULT_LANGUAGE,
+                    interactive=True,
+                    filterable=False,
+                    allow_custom_value=False,
+                )
+                country = gr.Dropdown(
+                    label="国家/地区 (Country/Region)",
+                    choices=default_choices_countries,
+                    value=default_country,
+                    interactive=True,
+                    filterable=False,
+                    allow_custom_value=False,
+                )
 
             with gr.Row():
-                name = gr.Dropdown(label="发音人 (Name)", choices=default_choices_names, value=default_name, interactive=True)
-            with gr.Row():
-                example = gr.Audio(label="试听 (Sample)", value=f"example/{default_language}/{VOICES[default_language][default_country][default_gender][default_category][default_name][0]}.mp3", interactive=False)
-                # 依次更新各个组件，确保先更新上层组件，再更新下层组件
-                language.change(update_countries, inputs=[language, country], outputs=country
-                                ).then(update_genders, inputs=[language, country, gender], outputs=gender
-                                       ).then(update_categories, inputs=[language, country, gender, category], outputs=category
-                                              ).then(update_names, inputs=[language, country, gender, category], outputs=name
-                                                     ).then(update_code, inputs=[language, country, gender, category, name], outputs=code
-                                                            ).then(changeVoice, inputs=[language, code], outputs=example)
-
-                country.change(update_genders, inputs=[language, country, gender], outputs=gender
-                               ).then(update_categories, inputs=[language, country, gender, category], outputs=category
-                                      ).then(update_names, inputs=[language, country, gender, category], outputs=name
-                                             ).then(update_code, inputs=[language, country, gender, category, name], outputs=code
-                                                    ).then(changeVoice, inputs=[language, code], outputs=example)
-
-                gender.change(update_categories, inputs=[language, country, gender, category], outputs=category
-                              ).then(update_names, inputs=[language, country, gender, category], outputs=name
-                                     ).then(update_code, inputs=[language, country, gender, category, name], outputs=code
-                                            ).then(changeVoice, inputs=[language, code], outputs=example)
-
-                category.change(update_names, inputs=[language, country, gender, category], outputs=name
-                                ).then(update_code, inputs=[language, country, gender, category, name], outputs=code
-                                       ).then(changeVoice, inputs=[language, code], outputs=example)
-
-                name.change(update_code, inputs=[language, country, gender, category, name], outputs=code).then(changeVoice, inputs=[language, code], outputs=example)
+                gender = gr.Dropdown(
+                    label="性别 (Gender)",
+                    choices=default_choices_genders,
+                    value=default_gender,
+                    interactive=True,
+                    filterable=False,
+                    allow_custom_value=False,
+                )
+                category = gr.Dropdown(
+                    label="类型 (Category)",
+                    choices=default_choices_categories,
+                    value=default_category,
+                    interactive=True,
+                    filterable=False,
+                    allow_custom_value=False,
+                )
+                code = gr.Textbox(
+                    label="Voice Code",
+                    value=default_code,
+                    visible=False,
+                )
 
             with gr.Row():
-                rate = gr.Slider(-100, 100, step=1, value=0, label="语速 (Rate)", info="加快或减慢语速 (Increase or decrease rate)", interactive=True)
+                name = gr.Dropdown(
+                    label="发音人 (Name)",
+                    choices=default_choices_names,
+                    value=default_name,
+                    interactive=True,
+                    filterable=False,
+                    allow_custom_value=False,
+                )
+
             with gr.Row():
-                volume = gr.Slider(-100, 100, step=1, value=0, label="音量 (Volume)", info="增大或减小音量 (Increase or decrease volume)", interactive=True)
+                example = gr.Audio(
+                    label="试听 (Sample)",
+                    value=get_example_path(DEFAULT_LANGUAGE, default_code),
+                    interactive=False,
+                )
+
+            # 关键：使用 input 而不是 change。
+            # 程序更新下游 Dropdown 时，不会再次触发新的级联事件。
+            language.input(
+                on_language_input,
+                inputs=[language],
+                outputs=[country, gender, category, name, code, example],
+                queue=False,
+            )
+
+            country.input(
+                on_country_input,
+                inputs=[language, country],
+                outputs=[gender, category, name, code, example],
+                queue=False,
+            )
+
+            gender.input(
+                on_gender_input,
+                inputs=[language, country, gender],
+                outputs=[category, name, code, example],
+                queue=False,
+            )
+
+            category.input(
+                on_category_input,
+                inputs=[language, country, gender, category],
+                outputs=[name, code, example],
+                queue=False,
+            )
+
+            name.input(
+                on_name_input,
+                inputs=[language, country, gender, category, name],
+                outputs=[code, example],
+                queue=False,
+            )
+
             with gr.Row():
-                pitch = gr.Slider(-100, 100, step=1, value=0, label="音调 (Pitch)", info="增高或降低音调 (Increase or decrease pitch)", interactive=True)
-        
+                rate = gr.Slider(
+                    -100, 100, step=1, value=0,
+                    label="语速 (Rate)",
+                    info="加快或减慢语速 (Increase or decrease rate)",
+                    interactive=True,
+                )
+
+            with gr.Row():
+                volume = gr.Slider(
+                    -100, 100, step=1, value=0,
+                    label="音量 (Volume)",
+                    info="增大或减小音量 (Increase or decrease volume)",
+                    interactive=True,
+                )
+
+            with gr.Row():
+                pitch = gr.Slider(
+                    -100, 100, step=1, value=0,
+                    label="音调 (Pitch)",
+                    info="增高或降低音调 (Increase or decrease pitch)",
+                    interactive=True,
+                )
+
         with gr.Column():
-            text = gr.TextArea(label="文本 (Text)", info="请输入文本 (Please input your text)")
+            text = gr.TextArea(
+                label="文本 (Text)",
+                info="请输入文本 (Please input your text)",
+            )
             btn = gr.Button("生成语音 (Generate Speech)", variant="primary")
             audio = gr.Audio(label="输出 (Output)", interactive=False)
             clear = gr.Button("清除文本和输出 (Clear Text & Output)", variant="primary")
 
-            btn.click(textToSpeech, inputs=[text, code, rate, volume, pitch], outputs=[audio])
+            btn.click(
+                textToSpeech,
+                inputs=[text, code, rate, volume, pitch],
+                outputs=[audio],
+            )
             clear.click(clearSpeech, outputs=[text, audio])
+
 
 if __name__ == "__main__":
     demo.launch(server_name="0.0.0.0", server_port=7860)
