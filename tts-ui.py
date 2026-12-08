@@ -2526,16 +2526,29 @@ def first_key(mapping):
 
 
 def get_example_path(language, code):
-    """根据语言和 voice code 返回试听文件路径。"""
+    """根据语言和 voice code 查找试听文件，兼容从不同工作目录启动。"""
     if not language or not code:
         return None
-    example_file = os.path.join(
-        os.path.dirname(__file__),
-        "example",
-        language,
-        f"{code}.mp3",
-    )
-    return example_file if os.path.exists(example_file) else None
+
+    relative_path = os.path.join("example", language, f"{code}.mp3")
+    candidates = [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), relative_path),
+        os.path.join(os.getcwd(), relative_path),
+    ]
+
+    # 去重并返回第一个实际存在的文件。
+    for example_file in dict.fromkeys(candidates):
+        if os.path.isfile(example_file):
+            return os.path.abspath(example_file)
+
+    print(f"[Sample] 找不到试听文件：{relative_path}")
+    return None
+
+
+def changeVoice(language, code):
+    """在 voice code 更新完成后，再单独更新试听音频。"""
+    example_file = get_example_path(language, code)
+    return gr.update(value=example_file)
 
 
 def resolve_from_language(language):
@@ -2644,7 +2657,6 @@ def on_language_input(language):
         gr.update(choices=categories, value=category),
         gr.update(choices=names, value=name),
         code,
-        get_example_path(language, code),
     )
 
 
@@ -2655,7 +2667,6 @@ def on_country_input(language, country):
         gr.update(choices=categories, value=category),
         gr.update(choices=names, value=name),
         code,
-        get_example_path(language, code),
     )
 
 
@@ -2665,7 +2676,6 @@ def on_gender_input(language, country, gender):
         gr.update(choices=categories, value=category),
         gr.update(choices=names, value=name),
         code,
-        get_example_path(language, code),
     )
 
 
@@ -2674,13 +2684,12 @@ def on_category_input(language, country, gender, category):
     return (
         gr.update(choices=names, value=name),
         code,
-        get_example_path(language, code),
     )
 
 
 def on_name_input(language, country, gender, category, name):
     code = resolve_from_name(language, country, gender, category, name)
-    return code, get_example_path(language, code)
+    return code
 
 
 # 初始化也使用与运行时相同的层级解析逻辑。
@@ -2833,39 +2842,82 @@ with gr.Blocks(css="style.css", title="MS Edge TTS", theme=soft_theme) as demo:
 
             # 关键：使用 input 而不是 change。
             # 程序更新下游 Dropdown 时，不会再次触发新的级联事件。
+            # 每个用户操作先原子更新下游候选项和 voice code。
+            # 随后的 changeVoice 再读取已经更新的 code，单独刷新试听音频。
+            # 所有事件共用 concurrency_id，避免快速连续操作时旧请求覆盖新结果。
             language.input(
                 on_language_input,
                 inputs=[language],
-                outputs=[country, gender, category, name, code, example],
-                queue=False,
+                outputs=[country, gender, category, name, code],
+                trigger_mode="always_last",
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
+            ).then(
+                changeVoice,
+                inputs=[language, code],
+                outputs=[example],
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
             )
 
             country.input(
                 on_country_input,
                 inputs=[language, country],
-                outputs=[gender, category, name, code, example],
-                queue=False,
+                outputs=[gender, category, name, code],
+                trigger_mode="always_last",
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
+            ).then(
+                changeVoice,
+                inputs=[language, code],
+                outputs=[example],
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
             )
 
             gender.input(
                 on_gender_input,
                 inputs=[language, country, gender],
-                outputs=[category, name, code, example],
-                queue=False,
+                outputs=[category, name, code],
+                trigger_mode="always_last",
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
+            ).then(
+                changeVoice,
+                inputs=[language, code],
+                outputs=[example],
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
             )
 
             category.input(
                 on_category_input,
                 inputs=[language, country, gender, category],
-                outputs=[name, code, example],
-                queue=False,
+                outputs=[name, code],
+                trigger_mode="always_last",
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
+            ).then(
+                changeVoice,
+                inputs=[language, code],
+                outputs=[example],
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
             )
 
             name.input(
                 on_name_input,
                 inputs=[language, country, gender, category, name],
-                outputs=[code, example],
-                queue=False,
+                outputs=[code],
+                trigger_mode="always_last",
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
+            ).then(
+                changeVoice,
+                inputs=[language, code],
+                outputs=[example],
+                concurrency_id="voice_selection",
+                concurrency_limit=1,
             )
 
             with gr.Row():
